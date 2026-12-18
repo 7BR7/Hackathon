@@ -4,6 +4,7 @@ const Classroom = require('../models/Classroom');
 const WorkOrder = require('../models/WorkOrder');
 const MaintenanceHistory = require('../models/MaintenanceHistory');
 const Notification = require('../models/Notification');
+const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { uploadBufferToCloudinary } = require('../services/uploadService');
@@ -118,8 +119,26 @@ const createIssue = asyncHandler(async (req, res) => {
     .populate('facility', 'facilityName category status');
 
   const io = req.app.get('io');
+  let adminNotifications = [];
+  if (req.user.role === 'student') {
+    const admins = await User.find({ role: 'admin', isActive: true }).select('_id').lean();
+    if (admins.length) {
+      adminNotifications = await Notification.insertMany(
+        admins.map((admin) => ({
+          recipient: admin._id,
+          title: 'New Student Maintenance Issue',
+          message: `${req.user.name} reported issue ${issue.issueId}.`,
+          type: 'maintenance',
+          link: '/admin/maintenance',
+        }))
+      );
+    }
+  }
+
   if (io) {
-    io.emit('maintenance:created', { issue: populated });
+    for (const notification of adminNotifications) {
+      io.to(`user:${notification.recipient}`).emit('notification:new', notification);
+    }
     if (facility) io.emit('facility:updated', { classroomId: facility.classroom, facilityId: facility._id });
   }
 
@@ -161,17 +180,18 @@ const assignStaff = asyncHandler(async (req, res) => {
     details: { staffId: String(staffId), method: 'direct-administrator-approval' },
   });
 
-  await Notification.create({
+  const notification = await Notification.create({
     recipient: staffId,
     title: 'New Maintenance Assignment',
     message: `You have been assigned issue ${issue.issueId} (${issue.priority} priority).`,
     type: 'assignment',
-    link: `/maintenance/tasks/${issue._id}`,
+    link: '/maintenance/tasks',
   });
 
   const io = req.app.get('io');
   if (io) {
-    io.emit('maintenance:assigned', { issueId: issue._id, staffId });
+    io.to(`user:${staffId}`).emit('notification:new', notification);
+    io.to(`user:${staffId}`).emit('maintenance:assigned', { issueId: issue._id, staffId });
     io.emit('maintenance:statusChanged', { issueId: issue._id, status: issue.status });
   }
 

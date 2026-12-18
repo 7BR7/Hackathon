@@ -303,15 +303,16 @@ const approveStaffAssignment = asyncHandler(async (req, res) => {
     entityId: String(issue._id),
     details: { staffId: String(req.body.staffId), recommendationApproved: true },
   });
-  await Notification.create({
+  const notification = await Notification.create({
     recipient: req.body.staffId,
     title: 'Maintenance Assignment Approved',
     message: `You have been assigned issue ${issue.issueId}.`,
     type: 'assignment',
-    link: `/maintenance/tasks/${issue._id}`,
+    link: '/maintenance/tasks',
   });
   const io = req.app.get('io');
   if (io) {
+    io.to(`user:${req.body.staffId}`).emit('notification:new', notification);
     io.to(`user:${req.body.staffId}`).emit('maintenance:assigned', { issueId: issue._id, staffId: req.body.staffId });
     io.to('role:admin').emit('maintenance:assignmentApproved', { issueId: issue._id, staffId: req.body.staffId });
   }

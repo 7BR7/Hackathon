@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
 import { useToastStore } from '../store/toastStore';
+import IssueImages from '../components/IssueImages';
 
 export default function AdminMaintenancePage() {
   const [issues, setIssues] = useState([]);
@@ -16,6 +17,11 @@ export default function AdminMaintenancePage() {
 
   useEffect(() => {
     load();
+    const handleNotification = (event) => {
+      if (event.detail?.type === 'maintenance') load();
+    };
+    window.addEventListener('campus:notification-received', handleNotification);
+    return () => window.removeEventListener('campus:notification-received', handleNotification);
   }, []);
 
   const handleAssign = async (issueId) => {
@@ -88,6 +94,7 @@ export default function AdminMaintenancePage() {
               <p className="text-xs text-slate-500">
                 Room {i.classroom?.roomNumber} • {i.category} • {i.priority} • Status: {i.status}
               </p>
+              <IssueImages photos={i.photos} repairEvidence={i.repairEvidence} />
             </div>
             <div className="flex items-center gap-2">
               <select

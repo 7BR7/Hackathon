@@ -24,6 +24,7 @@ import {
 import { useAuthStore } from '../store/authStore';
 import { useToastStore } from '../store/toastStore';
 import { connectSocket } from '../services/socket';
+import api from '../services/api';
 
 const NAV_BY_ROLE = {
   student: [
@@ -67,8 +68,29 @@ export default function Layout({ children }) {
   const { user, token, logout } = useAuthStore();
   const { toasts, addToast, removeToast } = useToastStore();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!token) {
+      setNotifications([]);
+      return;
+    }
+    let active = true;
+    api.get('/notifications')
+      .then((response) => {
+        if (active) setNotifications(response.data.data || []);
+      })
+      .catch((error) => {
+        console.error('Failed to load notifications:', error);
+        addToast('Could not load notifications', 'error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, addToast]);
 
   useEffect(() => {
     if (!token) return;
@@ -80,7 +102,15 @@ export default function Layout({ children }) {
     const bookingEvents = ['booking:created', 'booking:pending', 'booking:approved', 'booking:cancelled', 'booking:rejected', 'booking:completed', 'booking:expired'];
     const notifyBookingViews = () => window.dispatchEvent(new Event('campus:booking-updated'));
     bookingEvents.forEach((event) => socket.on(event, notifyBookingViews));
-    socket.on('maintenance:created', () => addToast('New maintenance issue reported', 'warning'));
+    const handleNewNotification = (notification) => {
+      setNotifications((current) => [
+        notification,
+        ...current.filter((item) => item._id !== notification._id),
+      ].slice(0, 30));
+      window.dispatchEvent(new CustomEvent('campus:notification-received', { detail: notification }));
+      addToast(notification.title, 'info');
+    };
+    socket.on('notification:new', handleNewNotification);
     socket.on('maintenance:statusChanged', (d) =>
       addToast(`Maintenance status updated to ${d.status}`, 'success')
     );
@@ -99,13 +129,31 @@ export default function Layout({ children }) {
       socket.off('booking:expired');
       socket.off('booking:completed');
       bookingEvents.forEach((event) => socket.off(event, notifyBookingViews));
-      socket.off('maintenance:created');
+      socket.off('notification:new', handleNewNotification);
       socket.off('maintenance:statusChanged');
       socket.off('campus:operationsAlert');
       socket.off('booking:approvalRequired');
       socket.off('maintenance:safetyAlert');
     };
   }, [token, addToast]);
+
+  const unreadNotifications = notifications.filter((notification) => !notification.isRead).length;
+
+  const handleNotificationClick = async (notification) => {
+    if (!notification.isRead) {
+      try {
+        await api.patch(`/notifications/${notification._id}/read`);
+        setNotifications((current) => current.map((item) => (
+          item._id === notification._id ? { ...item, isRead: true } : item
+        )));
+      } catch (error) {
+        console.error('Failed to mark notification as read:', error);
+        addToast('Could not update notification', 'error');
+      }
+    }
+    setNotificationsOpen(false);
+    if (notification.link) navigate(notification.link);
+  };
 
   const navItems = NAV_BY_ROLE[user?.role] || NAV_BY_ROLE.student;
 
@@ -195,7 +243,49 @@ export default function Layout({ children }) {
             <span className="hidden sm:inline-flex items-center rounded-full bg-navy-50 px-2.5 py-1 text-xs font-medium text-navy-700 capitalize">
               {user?.role}
             </span>
-            <Bell className="h-5 w-5 text-slate-500" />
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setNotificationsOpen((open) => !open)}
+                className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ''}`}
+                aria-expanded={notificationsOpen}
+              >
+                <Bell className="h-5 w-5" />
+                {unreadNotifications > 0 && (
+                  <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-5 text-white">
+                    {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                  </span>
+                )}
+              </button>
+              {notificationsOpen && (
+                <div className="absolute right-0 top-full z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                  <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-900">
+                    Notifications
+                  </div>
+                  <div className="max-h-96 overflow-y-auto">
+                    {notifications.length ? notifications.map((notification) => (
+                      <button
+                        key={notification._id}
+                        type="button"
+                        onClick={() => handleNotificationClick(notification)}
+                        className={`block w-full border-b border-slate-100 px-4 py-3 text-left hover:bg-slate-50 ${
+                          notification.isRead ? '' : 'bg-blue-50/60'
+                        }`}
+                      >
+                        <span className="block text-sm font-medium text-slate-900">{notification.title}</span>
+                        <span className="mt-1 block text-xs text-slate-600">{notification.message}</span>
+                        <span className="mt-1 block text-[11px] text-slate-400">
+                          {new Date(notification.createdAt).toLocaleString()}
+                        </span>
+                      </button>
+                    )) : (
+                      <p className="px-4 py-6 text-center text-sm text-slate-500">No notifications yet.</p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

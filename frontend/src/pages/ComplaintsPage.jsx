@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
+import IssueImages from '../components/IssueImages';
 
 export default function ComplaintsPage() {
   const [issues, setIssues] = useState([]);
@@ -35,6 +36,7 @@ export default function ComplaintsPage() {
                 <p className="text-xs text-slate-500 mt-1">
                   Room {issue.classroom?.roomNumber} • {issue.building?.name}
                 </p>
+                <IssueImages photos={issue.photos} repairEvidence={issue.repairEvidence} />
               </div>
               <span className="self-start sm:self-center rounded-full bg-navy-50 px-3 py-1 text-xs font-semibold text-navy-700">
                 {issue.status}

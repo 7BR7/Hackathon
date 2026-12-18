@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
 import { useToastStore } from '../store/toastStore';
+import IssueImages from '../components/IssueImages';
 
 export default function MaintenanceTasksPage() {
   const [tasks, setTasks] = useState([]);
@@ -51,6 +52,7 @@ export default function MaintenanceTasksPage() {
                     {t.building?.name} • {t.floor?.floorName} • Room {t.classroom?.roomNumber} • Priority:{' '}
                     {t.priority}
                   </p>
+                  <IssueImages photos={t.photos} repairEvidence={t.repairEvidence} />
                 </div>
                 <span className="rounded-full bg-navy-50 px-3 py-1 text-xs font-semibold text-navy-700">
                   {t.status}
